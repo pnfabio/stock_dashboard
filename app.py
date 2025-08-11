@@ -17,19 +17,35 @@ def build_sidebar():
     end_date = st.date_input("Até", format="DD/MM/YYYY", value="today")
 
     if tickers:
-        prices = yf.download(tickers, start=start_date, end=end_date)["Adj Close"]
+        # Baixa os dados com auto_adjust=False para garantir que 'Adj Close' existe
+        data = yf.download(tickers, start=start_date, end=end_date, auto_adjust=False)
+        
         if len(tickers) == 1:
-            prices = prices.to_frame()
-            prices.columns = [tickers[0].rstrip(".SA")]
-                    
-        prices.columns = prices.columns.str.rstrip(".SA")
-        prices['IBOV'] = yf.download("^BVSP", start=start_date, end=end_date)["Adj Close"]
+            # Para um único ticker, extrair a coluna correta
+            prices = data["Adj Close"]
+            # Se for uma Series, converter para DataFrame
+            if isinstance(prices, pd.Series):
+                prices = prices.to_frame()
+                prices.columns = [tickers[0].rstrip(".SA")]
+            else:
+                # Se já for DataFrame, renomear a coluna
+                prices.columns = [tickers[0].rstrip(".SA")]
+        else:
+            # Para múltiplos tickers, yfinance retorna MultiIndex
+            prices = data["Adj Close"]
+            prices.columns = prices.columns.str.rstrip(".SA")
+        
+        # Baixa o IBOV também com auto_adjust=False
+        ibov_data = yf.download("^BVSP", start=start_date, end=end_date, auto_adjust=False)
+        prices['IBOV'] = ibov_data["Adj Close"]
         return tickers, prices
     return None, None
 
 def build_main(tickers, prices):
-    weights = np.ones(len(tickers))/len(tickers)
-    prices['portfolio'] = prices.drop("IBOV", axis=1) @ weights
+    # Calcula pesos baseado no número de colunas de ativos (excluindo IBOV)
+    portfolio_assets = prices.drop("IBOV", axis=1)
+    weights = np.ones(len(portfolio_assets.columns)) / len(portfolio_assets.columns)
+    prices['portfolio'] = portfolio_assets @ weights
     norm_prices = 100 * prices / prices.iloc[0]
     returns = prices.pct_change()[1:]
     vols = returns.std()*np.sqrt(252)
